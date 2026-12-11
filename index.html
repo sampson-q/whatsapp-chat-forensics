@@ -1,0 +1,1850 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WhatsApp Chat Forensics</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+  :root {
+    --wa-bg-chat-light: #efeae2;
+    --wa-bg-chat-dark: #0b141a;
+    --wa-panel-light: #f0f2f5;
+    --wa-panel-dark: #202c33;
+    --wa-header-light: #008069;
+    --wa-header-dark: #202c33;
+    --wa-out-light: #d9fdd3;
+    --wa-out-dark: #005c4b;
+    --wa-in-light: #ffffff;
+    --wa-in-dark: #202c33;
+    --wa-text-light: #111b21;
+    --wa-text-dark: #e9edef;
+    --wa-meta-light: #667781;
+    --wa-meta-dark: #8696a0;
+    --wa-accent: #00a884;
+    --wa-tick: #53bdeb;
+    --border-light: #d1d7db;
+    --border-dark: #2a3942;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    font-family: 'Segoe UI', Helvetica, Arial, sans-serif;
+    background: var(--wa-panel-light);
+    color: var(--wa-text-light);
+  }
+  body[data-theme="dark"] {
+    background: #111b21;
+    color: var(--wa-text-dark);
+  }
+
+  /* ---------- Upload screen ---------- */
+  #dropzone-screen {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: linear-gradient(135deg, #075e54 0%, #128c7e 55%, #25d366 100%);
+    overflow-y: auto;
+  }
+  #start-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 20px;
+    width: 100%;
+    max-width: 640px;
+    padding: 20px 0;
+  }
+  #cases-card {
+    background: #fff;
+    border-radius: 12px;
+    padding: 26px 28px;
+    width: 100%;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.25);
+    display: none;
+  }
+  #cases-card.has-cases { display: block; }
+  #cases-card .cc-head {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 14px; gap: 10px; flex-wrap: wrap;
+  }
+  #cases-card h1 { font-size: 18px; margin: 0; color: #111b21; }
+  #cases-card .cc-sub { font-size: 12.5px; color: #667781; margin: 2px 0 0; }
+  #case-search {
+    flex: 1; min-width: 140px; max-width: 220px;
+    padding: 7px 10px; border-radius: 8px; border: 1px solid #d1d7db;
+    font-size: 13px; font-family: inherit;
+  }
+  #clear-all-btn {
+    font-size: 12px; color: #d32f2f; background: #fff0f0; border: 1px solid #ffd6d6;
+    border-radius: 7px; padding: 7px 10px; cursor: pointer; font-family: inherit; white-space: nowrap;
+  }
+  #clear-all-btn:hover { background: #ffe2e2; }
+  #storage-bar-wrap { margin-bottom: 14px; }
+  #storage-bar-track { height: 6px; background: #e9edef; border-radius: 3px; overflow: hidden; }
+  #storage-bar-fill { height: 100%; background: #00a884; width: 0%; transition: width .3s; }
+  #storage-bar-label { font-size: 11.5px; color: #667781; margin-top: 4px; }
+  #case-list { display: flex; flex-direction: column; gap: 8px; max-height: 320px; overflow-y: auto; }
+  .case-row {
+    display: flex; align-items: center; gap: 10px;
+    border: 1px solid #e9edef; border-radius: 9px; padding: 9px 10px;
+  }
+  .case-row .cr-avatar {
+    width: 36px; height: 36px; border-radius: 50%; flex-shrink: 0;
+    background: #00a884; color: #fff; font-weight: 600; font-size: 14px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .case-row .cr-meta { flex: 1; min-width: 0; }
+  .case-row .cr-title { font-size: 13.5px; font-weight: 600; color: #111b21; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .case-row .cr-sub { font-size: 11.5px; color: #667781; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .case-row .cr-actions { display: flex; gap: 4px; flex-shrink: 0; }
+  .case-row .cr-actions button {
+    width: 28px; height: 28px; border: none; border-radius: 6px; background: #f0f2f5;
+    cursor: pointer; display: flex; align-items: center; justify-content: center; color: #54656f;
+  }
+  .case-row .cr-actions button:hover { background: #e2e6e9; }
+  .case-row .cr-actions button.danger:hover { background: #ffd6d6; color: #d32f2f; }
+  .case-row .cr-actions svg { width: 15px; height: 15px; }
+  .case-row .cr-verify-result { font-size: 10.5px; margin-top: 2px; }
+  .case-row .cr-verify-result.ok { color: #075e54; }
+  .case-row .cr-verify-result.bad { color: #d32f2f; }
+  #dropzone-card {
+    background: #fff;
+    border-radius: 12px;
+    padding: 40px 36px;
+    max-width: 460px;
+    width: 100%;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.25);
+    text-align: center;
+  }
+  #dropzone-card h1 {
+    font-size: 22px;
+    margin: 0 0 6px;
+    color: #111b21;
+  }
+  #dropzone-card p.sub {
+    color: #667781;
+    font-size: 14px;
+    margin: 0 0 24px;
+    line-height: 1.5;
+  }
+  #dropzone {
+    border: 2px dashed #86efac;
+    background: #f0fdf6;
+    border-radius: 10px;
+    padding: 36px 20px;
+    cursor: pointer;
+    transition: border-color .15s ease, background .15s ease;
+  }
+  #dropzone.dragover {
+    border-color: #00a884;
+    background: #e7f9f1;
+  }
+  #dropzone svg { width: 40px; height: 40px; color: #00a884; margin-bottom: 10px; }
+  #dropzone .dz-title { font-size: 15px; font-weight: 600; color: #111b21; margin-bottom: 4px; }
+  #dropzone .dz-sub { font-size: 13px; color: #667781; }
+  #file-input { display: none; }
+  #dz-error {
+    margin-top: 14px;
+    font-size: 13px;
+    color: #d32f2f;
+    display: none;
+  }
+  #dz-progress {
+    margin-top: 16px;
+    font-size: 13px;
+    color: #00a884;
+    display: none;
+  }
+  #privacy-note {
+    margin-top: 22px;
+    font-size: 12px;
+    color: #94a3a8;
+    line-height: 1.5;
+  }
+
+  /* ---------- App screen ---------- */
+  #app-screen { display: none; height: 100vh; flex-direction: column; }
+  #app-screen.active { display: flex; }
+
+  #top-bar {
+    background: var(--wa-header-light);
+    color: #fff;
+    padding: 10px 16px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-shrink: 0;
+    z-index: 5;
+  }
+  body[data-theme="dark"] #top-bar { background: var(--wa-header-dark); }
+  #top-bar .chat-avatar {
+    width: 38px; height: 38px; border-radius: 50%;
+    background: rgba(255,255,255,0.25);
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 600; font-size: 15px; flex-shrink: 0;
+  }
+  #top-bar .chat-meta { flex: 1; min-width: 0; }
+  #top-bar .chat-name { font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #top-bar .chat-sub { font-size: 12px; opacity: 0.85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #top-bar select, #top-bar button {
+    font-family: inherit;
+    font-size: 13px;
+    border: none;
+    border-radius: 6px;
+    padding: 6px 10px;
+    cursor: pointer;
+    background: rgba(255,255,255,0.18);
+    color: #fff;
+    white-space: nowrap;
+  }
+  @media (max-width: 780px) {
+    #top-bar { flex-wrap: wrap; row-gap: 6px; }
+    #my-cases-btn, #new-file-btn { font-size: 12px; padding: 6px 8px; }
+  }
+  #top-bar select option { color: #111b21; }
+  #top-bar button:hover, #top-bar select:hover { background: rgba(255,255,255,0.28); }
+  #top-bar .icon-btn {
+    width: 34px; height: 34px; display: flex; align-items: center; justify-content: center;
+    padding: 0; background: transparent;
+  }
+  #top-bar .icon-btn:hover { background: rgba(255,255,255,0.18); }
+  #top-bar .icon-btn svg { width: 19px; height: 19px; }
+
+  #search-bar {
+    display: none;
+    background: var(--wa-panel-light);
+    padding: 8px 12px;
+    flex-shrink: 0;
+    border-bottom: 1px solid var(--border-light);
+  }
+  body[data-theme="dark"] #search-bar { background: var(--wa-panel-dark); border-color: var(--border-dark); }
+  #search-bar.active { display: flex; gap: 8px; align-items: center; }
+  #search-input {
+    flex: 1; padding: 8px 12px; border-radius: 8px; border: none;
+    font-size: 14px; background: #fff; color: #111b21;
+  }
+  body[data-theme="dark"] #search-input { background: #2a3942; color: #e9edef; }
+  #search-count { font-size: 12px; color: var(--wa-meta-light); white-space: nowrap; }
+
+  #chat-scroll {
+    flex: 1;
+    overflow-y: auto;
+    background-color: var(--wa-bg-chat-light);
+    background-image:
+      radial-gradient(circle at 25% 15%, rgba(0,0,0,0.02) 0%, transparent 50%),
+      radial-gradient(circle at 75% 85%, rgba(0,0,0,0.02) 0%, transparent 50%);
+    padding: 14px 6% 24px;
+  }
+  body[data-theme="dark"] #chat-scroll { background-color: var(--wa-bg-chat-dark); }
+  @media (max-width: 700px) { #chat-scroll { padding: 14px 3% 24px; } }
+
+  .day-divider {
+    display: flex; justify-content: center; margin: 14px 0;
+  }
+  .day-divider span {
+    background: #ffffff;
+    color: #54656f;
+    font-size: 12.5px;
+    padding: 5px 12px;
+    border-radius: 8px;
+    box-shadow: 0 1px 1px rgba(0,0,0,0.08);
+  }
+  body[data-theme="dark"] .day-divider span { background: #182229; color: #8696a0; }
+
+  .system-msg { display: flex; flex-direction: column; align-items: center; margin: 8px 0; }
+  .system-msg span {
+    background: #fdf4c8;
+    color: #54656f;
+    font-size: 12.5px;
+    padding: 6px 12px;
+    border-radius: 8px;
+    text-align: center;
+    max-width: 80%;
+    box-shadow: 0 1px 1px rgba(0,0,0,0.08);
+  }
+  body[data-theme="dark"] .system-msg span { background: #182229; color: #8696a0; }
+
+  .msg-row { display: flex; margin: 2px 0; }
+  .msg-row.out { justify-content: flex-end; }
+  .msg-row.in { justify-content: flex-start; }
+
+  .bubble {
+    max-width: 65%;
+    padding: 6px 8px 8px 9px;
+    border-radius: 8px;
+    position: relative;
+    box-shadow: 0 1px 0.5px rgba(0,0,0,0.13);
+    font-size: 14.2px;
+    line-height: 1.35;
+    word-wrap: break-word;
+    overflow-wrap: anywhere;
+  }
+  @media (max-width: 700px) { .bubble { max-width: 82%; } }
+
+  .msg-row.in .bubble { background: var(--wa-in-light); border-top-left-radius: 0; }
+  .msg-row.out .bubble { background: var(--wa-out-light); border-top-right-radius: 0; }
+  body[data-theme="dark"] .msg-row.in .bubble { background: var(--wa-in-dark); color: var(--wa-text-dark); }
+  body[data-theme="dark"] .msg-row.out .bubble { background: var(--wa-out-dark); color: var(--wa-text-dark); }
+
+  .bubble .sender-name {
+    font-size: 12.8px;
+    font-weight: 700;
+    margin-bottom: 2px;
+    color: #06cf9c;
+  }
+  .sender-color-1 { color: #ee6161; } .sender-color-2 { color: #7e5fe0; }
+  .sender-color-3 { color: #06a3cf; } .sender-color-4 { color: #cf7c06; }
+  .sender-color-5 { color: #06cf9c; } .sender-color-6 { color: #cf06a3; }
+  .sender-color-7 { color: #5f8ee0; } .sender-color-8 { color: #a3cf06; }
+
+  .bubble .msg-text { white-space: pre-wrap; padding-right: 46px; }
+  .bubble .msg-meta {
+    float: right;
+    margin-top: 2px;
+    margin-left: 6px;
+    font-size: 11px;
+    color: var(--wa-meta-light);
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    position: relative;
+    top: 2px;
+  }
+  body[data-theme="dark"] .bubble .msg-meta { color: var(--wa-meta-dark); }
+  .msg-meta svg { width: 15px; height: 11px; color: var(--wa-tick); }
+
+  .bubble.system-tail { padding-right: 8px; }
+
+  .media-box {
+    border-radius: 6px;
+    overflow: hidden;
+    margin-bottom: 4px;
+    max-width: 320px;
+  }
+  .media-box img, .media-box video { width: 100%; display: block; max-height: 400px; object-fit: contain; background: #000; }
+  .media-box audio { width: 280px; }
+  .media-missing {
+    display: flex; align-items: center; gap: 8px;
+    background: rgba(0,0,0,0.04);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 13px;
+    color: var(--wa-meta-light);
+    font-style: italic;
+    max-width: 280px;
+  }
+  body[data-theme="dark"] .media-missing { background: rgba(255,255,255,0.06); color: var(--wa-meta-dark); }
+  .media-missing svg { width: 18px; height: 18px; flex-shrink: 0; }
+
+  .doc-box {
+    display: flex; align-items: center; gap: 10px;
+    background: rgba(0,0,0,0.03);
+    border: none;
+    border-radius: 8px;
+    padding: 8px 10px;
+    margin-bottom: 4px;
+    max-width: 280px;
+    text-decoration: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  body[data-theme="dark"] .doc-box { background: rgba(255,255,255,0.05); }
+  .doc-box svg { width: 28px; height: 28px; flex-shrink: 0; color: #667781; }
+  .doc-box .doc-name { font-size: 13px; word-break: break-all; }
+
+  mark.hit { background: #ffe08a; border-radius: 2px; }
+  mark.hit.current { background: #ff9e2c; }
+
+  /* ---- calls ---- */
+  .call-msg { display: flex; flex-direction: column; align-items: center; margin: 8px 0; }
+  .call-msg .call-pill {
+    display: flex; align-items: center; gap: 7px;
+    background: #ffffff; color: #54656f;
+    font-size: 12.5px; padding: 6px 12px; border-radius: 8px;
+    box-shadow: 0 1px 1px rgba(0,0,0,0.08);
+  }
+  body[data-theme="dark"] .call-msg .call-pill { background: #182229; color: #8696a0; }
+  .call-msg.missed .call-pill { color: #d32f2f; }
+  body[data-theme="dark"] .call-msg.missed .call-pill { color: #f77c7c; }
+  .call-msg svg { width: 15px; height: 15px; flex-shrink: 0; }
+
+  /* ---- deleted messages ---- */
+  .bubble .deleted-text {
+    display: flex; align-items: center; gap: 6px;
+    font-style: italic; color: var(--wa-meta-light);
+    padding-right: 46px;
+  }
+  body[data-theme="dark"] .bubble .deleted-text { color: var(--wa-meta-dark); }
+  .deleted-text svg { width: 14px; height: 14px; flex-shrink: 0; }
+
+  /* ---- edited tag ---- */
+  .msg-meta .edited-tag { font-style: italic; margin-right: 2px; }
+
+  /* ---- raw audit line ---- */
+  .raw-line {
+    display: none;
+    margin-top: 4px;
+    padding: 5px 7px;
+    background: rgba(0,0,0,0.28);
+    color: #d9fdd3;
+    font-family: 'SF Mono', Consolas, monospace;
+    font-size: 10.8px;
+    line-height: 1.4;
+    border-radius: 5px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  body.raw-mode .raw-line { display: block; }
+
+  /* ---- forensic panel ---- */
+  #forensic-overlay {
+    display: none;
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.45);
+    z-index: 50;
+    align-items: stretch; justify-content: flex-end;
+  }
+  #forensic-overlay.active { display: flex; }
+  #forensic-panel {
+    background: #fff; color: #111b21;
+    width: 420px; max-width: 92vw; height: 100%;
+    overflow-y: auto;
+    box-shadow: -4px 0 24px rgba(0,0,0,0.25);
+    display: flex; flex-direction: column;
+  }
+  body[data-theme="dark"] #forensic-panel { background: #111b21; color: #e9edef; }
+  #forensic-panel header {
+    background: var(--wa-header-light); color: #fff;
+    padding: 16px 18px; display: flex; align-items: center; justify-content: space-between;
+    flex-shrink: 0;
+  }
+  body[data-theme="dark"] #forensic-panel header { background: var(--wa-header-dark); }
+  #forensic-panel header h2 { font-size: 16px; margin: 0; }
+  #forensic-panel header button { background: rgba(255,255,255,0.18); border: none; color: #fff; border-radius: 6px; width: 30px; height: 30px; cursor: pointer; }
+  #forensic-body { padding: 18px; font-size: 13px; line-height: 1.5; }
+  #forensic-body h3 {
+    font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em;
+    color: var(--wa-meta-light); margin: 20px 0 8px;
+  }
+  body[data-theme="dark"] #forensic-body h3 { color: var(--wa-meta-dark); }
+  #forensic-body h3:first-child { margin-top: 0; }
+  .fx-row { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--border-light); }
+  body[data-theme="dark"] .fx-row { border-color: var(--border-dark); }
+  .fx-row .fx-label { color: var(--wa-meta-light); }
+  body[data-theme="dark"] .fx-row .fx-label { color: var(--wa-meta-dark); }
+  .fx-row .fx-val { text-align: right; word-break: break-all; max-width: 60%; }
+  .fx-hash { font-family: 'SF Mono', Consolas, monospace; font-size: 11px; }
+  .fx-note {
+    background: #fdf4c8; color: #54656f; border-radius: 8px;
+    padding: 10px 12px; font-size: 12.3px; margin-top: 6px; line-height: 1.5;
+  }
+  body[data-theme="dark"] .fx-note { background: #26260f; color: #ccc39a; }
+  .fx-media-table { width: 100%; border-collapse: collapse; font-size: 11.5px; margin-top: 6px; }
+  .fx-media-table th, .fx-media-table td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--border-light); word-break: break-all; }
+  body[data-theme="dark"] .fx-media-table th, body[data-theme="dark"] .fx-media-table td { border-color: var(--border-dark); }
+  .fx-media-table th { font-weight: 600; color: var(--wa-meta-light); }
+  .fx-tag { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 10.5px; }
+  .fx-tag.ok { background: #d9fdd3; color: #075e54; }
+  .fx-tag.orphan { background: #fff2c7; color: #7a5b00; }
+  .fx-tag.missing { background: #ffd8d8; color: #a30000; }
+  #forensic-actions { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+  #forensic-actions button {
+    flex: 1; min-width: 140px; background: var(--wa-accent); color: #fff; border: none;
+    border-radius: 8px; padding: 9px 10px; font-size: 12.5px; cursor: pointer; font-family: inherit;
+  }
+  #forensic-actions button:hover { opacity: 0.9; }
+
+  #save-toast {
+    position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(20px);
+    background: #111b21; color: #fff; font-size: 12.5px;
+    padding: 9px 16px; border-radius: 20px; box-shadow: 0 4px 16px rgba(0,0,0,0.3);
+    opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s;
+    z-index: 100;
+  }
+  #save-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  #jump-btn {
+    position: fixed; bottom: 20px; right: 20px;
+    background: #fff; border: none; border-radius: 50%;
+    width: 42px; height: 42px; box-shadow: 0 2px 6px rgba(0,0,0,0.25);
+    display: none; align-items: center; justify-content: center; cursor: pointer;
+  }
+  #jump-btn svg { width: 20px; height: 20px; color: #54656f; }
+
+  ::-webkit-scrollbar { width: 8px; }
+  ::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.18); border-radius: 4px; }
+  body[data-theme="dark"] ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); }
+</style>
+</head>
+<body>
+
+<!-- ============ UPLOAD SCREEN ============ -->
+<div id="dropzone-screen">
+  <div id="start-wrap">
+    <div id="cases-card">
+      <div class="cc-head">
+        <div>
+          <h1>Your cases</h1>
+          <p class="cc-sub" id="cases-count-label"></p>
+        </div>
+        <input type="text" id="case-search" placeholder="Search cases…">
+        <button id="clear-all-btn">Clear all</button>
+      </div>
+      <div id="storage-bar-wrap">
+        <div id="storage-bar-track"><div id="storage-bar-fill"></div></div>
+        <div id="storage-bar-label"></div>
+      </div>
+      <div id="case-list"></div>
+    </div>
+
+    <div id="dropzone-card">
+      <h1>Chat Export Viewer</h1>
+      <p class="sub">Drop in a WhatsApp exported chat (.zip) and see it rendered just like it looks in the app — bubbles, media, calls and timestamps — plus a forensic report with file hashes and a media manifest for offline analysis.</p>
+      <div id="dropzone">
+        <svg fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 16V4m0 0l-4 4m4-4l4 4M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg>
+        <div class="dz-title">Click to choose a file, or drag it here</div>
+        <div class="dz-sub">Accepts the .zip you get from Export Chat</div>
+        <input type="file" id="file-input" accept=".zip">
+      </div>
+      <div id="dz-progress"></div>
+      <div id="dz-error"></div>
+      <p id="privacy-note">Everything happens in your browser and saves to this browser's local storage only — nothing is uploaded anywhere.</p>
+    </div>
+  </div>
+</div>
+
+<div id="save-toast"></div>
+
+<!-- ============ APP SCREEN ============ -->
+<div id="app-screen">
+  <div id="top-bar">
+    <div class="chat-avatar" id="chat-avatar">?</div>
+    <div class="chat-meta">
+      <div class="chat-name" id="chat-name">Chat</div>
+      <div class="chat-sub" id="chat-sub"></div>
+    </div>
+    <select id="me-select" title="View as"></select>
+    <button class="icon-btn" id="raw-toggle" title="Toggle raw source lines">
+      <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 9l-4 3 4 3M16 9l4 3-4 3M13 6l-2 12"/></svg>
+    </button>
+    <button class="icon-btn" id="forensic-toggle" title="Forensic report">
+      <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 2l8 3v6c0 5-3.5 8.5-8 11-4.5-2.5-8-6-8-11V5l8-3z"/><path stroke-linecap="round" d="M9 12l2 2 4-4"/></svg>
+    </button>
+    <button class="icon-btn" id="search-toggle" title="Search">
+      <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path stroke-linecap="round" d="M21 21l-4.3-4.3"/></svg>
+    </button>
+    <button class="icon-btn" id="theme-toggle" title="Toggle theme">
+      <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 12.8A9 9 0 1111.2 3 7 7 0 0021 12.8z"/></svg>
+    </button>
+    <button id="my-cases-btn" title="Back to case library">My cases</button>
+    <button id="new-file-btn">New file</button>
+  </div>
+
+  <div id="search-bar">
+    <input type="text" id="search-input" placeholder="Search in chat...">
+    <span id="search-count"></span>
+    <button class="icon-btn" id="search-prev" title="Previous"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M18 15l-6-6-6 6"/></svg></button>
+    <button class="icon-btn" id="search-next" title="Next"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9l6 6 6-6"/></svg></button>
+    <button class="icon-btn" id="search-close" title="Close"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+
+  <div id="chat-scroll"></div>
+  <button id="jump-btn" title="Jump to latest"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg></button>
+</div>
+
+<!-- ============ FORENSIC PANEL ============ -->
+<div id="forensic-overlay">
+  <div id="forensic-panel">
+    <header>
+      <h2>Forensic report</h2>
+      <button id="forensic-close" title="Close">
+        <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </header>
+    <div id="forensic-body"></div>
+  </div>
+</div>
+
+<script>
+(function() {
+  'use strict';
+
+  // ---------------- Forensic hashing (dependency-free SHA-256) ----------------
+  function sha256Hex(bytes) {
+    var K = [
+      0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+      0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+      0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+      0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+      0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+      0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+      0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+      0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
+    ];
+    var H = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+    var l = bytes.length;
+    var withOne = l + 1;
+    var padLen = ((withOne + 8 + 63) & ~63);
+    var msg = new Uint8Array(padLen);
+    msg.set(bytes);
+    msg[l] = 0x80;
+    var bitLenHi = Math.floor(l / 0x20000000);
+    var bitLenLo = (l << 3) >>> 0;
+    var dv = new DataView(msg.buffer);
+    dv.setUint32(padLen - 8, bitLenHi);
+    dv.setUint32(padLen - 4, bitLenLo);
+    function rotr(x, n) { return (x >>> n) | (x << (32 - n)); }
+    var w = new Uint32Array(64);
+    for (var off = 0; off < padLen; off += 64) {
+      for (var i = 0; i < 16; i++) w[i] = dv.getUint32(off + i * 4);
+      for (i = 16; i < 64; i++) {
+        var s0 = rotr(w[i-15], 7) ^ rotr(w[i-15], 18) ^ (w[i-15] >>> 3);
+        var s1 = rotr(w[i-2], 17) ^ rotr(w[i-2], 19) ^ (w[i-2] >>> 10);
+        w[i] = (w[i-16] + s0 + w[i-7] + s1) >>> 0;
+      }
+      var a=H[0],b=H[1],c=H[2],d=H[3],e=H[4],f=H[5],g=H[6],h=H[7];
+      for (i = 0; i < 64; i++) {
+        var S1 = rotr(e,6) ^ rotr(e,11) ^ rotr(e,25);
+        var ch = (e & f) ^ (~e & g);
+        var temp1 = (h + S1 + ch + K[i] + w[i]) >>> 0;
+        var S0 = rotr(a,2) ^ rotr(a,13) ^ rotr(a,22);
+        var maj = (a & b) ^ (a & c) ^ (b & c);
+        var temp2 = (S0 + maj) >>> 0;
+        h=g; g=f; f=e; e=(d+temp1)>>>0; d=c; c=b; b=a; a=(temp1+temp2)>>>0;
+      }
+      H[0]=(H[0]+a)>>>0; H[1]=(H[1]+b)>>>0; H[2]=(H[2]+c)>>>0; H[3]=(H[3]+d)>>>0;
+      H[4]=(H[4]+e)>>>0; H[5]=(H[5]+f)>>>0; H[6]=(H[6]+g)>>>0; H[7]=(H[7]+h)>>>0;
+    }
+    var out = '';
+    for (i = 0; i < 8; i++) out += ('00000000' + H[i].toString(16)).slice(-8);
+    return out;
+  }
+
+  // Offer a generated file to the user. Uses the claude.ai downloads capability
+  // when this page is running inside a published artifact frame; otherwise
+  // (e.g. opened as a plain local file) falls back to a standard browser download,
+  // which is what makes this work when run offline / from disk.
+  function saveFile(filename, blob) {
+    if (window.claude && typeof window.claude.use === 'function') {
+      window.claude.use('downloads').then(function(dl) {
+        if (dl) {
+          dl.save({ filename: filename, data: blob }).catch(function(err) {
+            console.warn('Download not completed:', err && err.code);
+          });
+        } else {
+          fallbackDownload(filename, blob);
+        }
+      }).catch(function() { fallbackDownload(filename, blob); });
+    } else {
+      fallbackDownload(filename, blob);
+    }
+  }
+  function fallbackDownload(filename, blob) {
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(function() { URL.revokeObjectURL(url); }, 4000);
+  }
+
+  // ---------------- Persistence (IndexedDB case library) ----------------
+  // Every saved export lives entirely in this browser's local IndexedDB —
+  // nothing is uploaded anywhere. Works offline, including from a local
+  // file:// path, which is what makes "save it and come back to it on this
+  // machine" possible without a server.
+  var DB_NAME = 'chatForensicsDB';
+  var DB_VERSION = 1;
+  var dbPromise = null;
+
+  function openDb() {
+    if (dbPromise) return dbPromise;
+    dbPromise = new Promise(function(resolve, reject) {
+      var req = indexedDB.open(DB_NAME, DB_VERSION);
+      req.onupgradeneeded = function(e) {
+        var db = e.target.result;
+        if (!db.objectStoreNames.contains('cases')) {
+          db.createObjectStore('cases', { keyPath: 'id' });
+        }
+        if (!db.objectStoreNames.contains('media')) {
+          var mediaStore = db.createObjectStore('media', { keyPath: 'mediaId' });
+          mediaStore.createIndex('caseId', 'caseId', { unique: false });
+        }
+      };
+      req.onsuccess = function(e) { resolve(e.target.result); };
+      req.onerror = function(e) { reject(e.target.error); };
+    });
+    return dbPromise;
+  }
+
+  function uuid() {
+    return 'c-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+  }
+
+  function saveCaseToDb(caseRecord, mediaRecords) {
+    return openDb().then(function(db) {
+      return new Promise(function(resolve, reject) {
+        var tx = db.transaction(['cases', 'media'], 'readwrite');
+        tx.objectStore('cases').put(caseRecord);
+        var mediaStore = tx.objectStore('media');
+        mediaRecords.forEach(function(m) { mediaStore.put(m); });
+        tx.oncomplete = function() { resolve(); };
+        tx.onerror = function() { reject(tx.error); };
+      });
+    });
+  }
+
+  function listCasesFromDb() {
+    return openDb().then(function(db) {
+      return new Promise(function(resolve, reject) {
+        var tx = db.transaction('cases', 'readonly');
+        var req = tx.objectStore('cases').getAll();
+        req.onsuccess = function() { resolve(req.result || []); };
+        req.onerror = function() { reject(req.error); };
+      });
+    });
+  }
+
+  function loadCaseMedia(caseId) {
+    return openDb().then(function(db) {
+      return new Promise(function(resolve, reject) {
+        var tx = db.transaction('media', 'readonly');
+        var idx = tx.objectStore('media').index('caseId');
+        var req = idx.getAll(IDBKeyRange.only(caseId));
+        req.onsuccess = function() { resolve(req.result || []); };
+        req.onerror = function() { reject(req.error); };
+      });
+    });
+  }
+
+  function deleteCaseFromDb(caseId) {
+    return openDb().then(function(db) {
+      return new Promise(function(resolve, reject) {
+        var tx = db.transaction(['cases', 'media'], 'readwrite');
+        tx.objectStore('cases').delete(caseId);
+        var idx = tx.objectStore('media').index('caseId');
+        var cur = idx.openCursor(IDBKeyRange.only(caseId));
+        cur.onsuccess = function(e) {
+          var c = e.target.result;
+          if (c) { c.delete(); c.continue(); }
+        };
+        tx.oncomplete = function() { resolve(); };
+        tx.onerror = function() { reject(tx.error); };
+      });
+    });
+  }
+
+  function clearAllCasesFromDb() {
+    return openDb().then(function(db) {
+      return new Promise(function(resolve, reject) {
+        var tx = db.transaction(['cases', 'media'], 'readwrite');
+        tx.objectStore('cases').clear();
+        tx.objectStore('media').clear();
+        tx.oncomplete = function() { resolve(); };
+        tx.onerror = function() { reject(tx.error); };
+      });
+    });
+  }
+
+  function renameCaseInDb(caseId, newTitle) {
+    return openDb().then(function(db) {
+      return new Promise(function(resolve, reject) {
+        var tx = db.transaction('cases', 'readwrite');
+        var store = tx.objectStore('cases');
+        var req = store.get(caseId);
+        req.onsuccess = function() {
+          var rec = req.result;
+          if (!rec) { resolve(null); return; }
+          rec.title = newTitle;
+          store.put(rec);
+        };
+        tx.oncomplete = function() { resolve(true); };
+        tx.onerror = function() { reject(tx.error); };
+      });
+    });
+  }
+
+  // ---------------- Parsing ----------------
+  function stripInvisible(s) {
+    return s.replace(/[\u200E\u200F\u202A-\u202E]/g, '');
+  }
+
+  var LINE_RE = /^\[?(\d{1,4}[\/.\-]\d{1,2}[\/.\-]\d{1,4}),?\s+(\d{1,2}:\d{2}(?::\d{2})?(?:\s?[APap]\.?[Mm]\.?)?)\]?\s?[-\u2013]?\s?(.*)$/;
+
+  function parseTimestamp(dateStr, timeStr) {
+    // dateStr like d/m/y or m/d/y or y/m/d, unknown order -> heuristics
+    var parts = dateStr.split(/[\/.\-]/).map(function(p){ return parseInt(p, 10); });
+    var a = parts[0], b = parts[1], c = parts[2];
+    var year, month, day;
+    if (c > 31) { // last part is year
+      year = c;
+      if (a > 12) { day = a; month = b; }
+      else if (b > 12) { day = b; month = a; }
+      else { day = a; month = b; } // ambiguous, assume DD/MM (most common in WA exports outside US)
+    } else if (a > 31) { // first part is year (rare)
+      year = a; month = b; day = c;
+    } else {
+      year = c < 100 ? 2000 + c : c;
+      if (a > 12) { day = a; month = b; }
+      else if (b > 12) { day = b; month = a; }
+      else { day = a; month = b; }
+    }
+    var tm = timeStr.trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?\s?([APap]\.?[Mm]\.?)?$/);
+    var h = parseInt(tm[1], 10), min = parseInt(tm[2], 10), sec = tm[3] ? parseInt(tm[3], 10) : 0;
+    var ampm = tm[4] ? tm[4].toLowerCase().replace(/\./g, '') : null;
+    if (ampm === 'pm' && h < 12) h += 12;
+    if (ampm === 'am' && h === 12) h = 0;
+    var d = new Date(year, (month || 1) - 1, day || 1, h, min, sec);
+    if (isNaN(d.getTime())) return new Date(0);
+    return d;
+  }
+
+  function parseChatText(raw) {
+    var text = stripInvisible(raw).replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    var lines = text.split('\n');
+    var messages = [];
+    var current = null;
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      if (line.trim() === '') { if (current) current.body += '\n'; continue; }
+      var m = line.match(LINE_RE);
+      if (m) {
+        var dateStr = m[1], timeStr = m[2], rest = m[3];
+        var sender = null, body = rest;
+        var nm = rest.match(/^([^:\n]{1,60}?):\s(.*)$/);
+        if (nm && !/^https?:\/\//i.test(nm[1])) { sender = nm[1].trim(); body = nm[2]; }
+        current = {
+          date: dateStr,
+          time: timeStr,
+          ts: parseTimestamp(dateStr, timeStr),
+          sender: sender,
+          body: body,
+          system: !sender,
+          raw: line
+        };
+        messages.push(current);
+      } else if (current) {
+        current.body += '\n' + line;
+        current.raw += '\n' + line;
+      }
+    }
+    return messages.map(function(msg) {
+      msg.body = msg.body.replace(/\s+$/, '');
+      classifyMessage(msg);
+      return msg;
+    });
+  }
+
+  // ---- Forensic classification: calls, deletions, edits ----
+  var CALL_RE = /^(missed\s+)?((?:group\s+)?)(voice|video)\s+call(?:s)?\b[,]?\s*(.*)$/i;
+  var DELETED_RE = /this message was deleted|you deleted this message/i;
+  var EDITED_RE = /[\u200E\u200F]?<this message was edited>\s*$/i;
+
+  function classifyMessage(msg) {
+    msg.isCall = false;
+    msg.isDeleted = false;
+    msg.isEdited = false;
+
+    if (msg.system) {
+      var cm = msg.body.trim().match(CALL_RE);
+      if (cm) {
+        msg.isCall = true;
+        msg.callInfo = {
+          missed: !!cm[1],
+          group: !!cm[2],
+          video: /video/i.test(cm[3]),
+          detail: (cm[4] || '').trim()
+        };
+        return;
+      }
+    }
+
+    if (EDITED_RE.test(msg.body)) {
+      msg.isEdited = true;
+      msg.body = msg.body.replace(EDITED_RE, '').replace(/\s+$/, '');
+    }
+
+    if (DELETED_RE.test(msg.body)) {
+      msg.isDeleted = true;
+    }
+  }
+
+  // Detect attachment reference inside a message body
+  var ATTACH_RE = /(?:\u200E)?<attached:\s*([^>]+)>|([\w\-. ]+\.(?:jpg|jpeg|png|gif|webp|mp4|mov|3gp|avi|opus|mp3|m4a|aac|ogg|waptt|pdf|doc|docx|vcf))\s*\(file attached\)/i;
+  var OMITTED_RE = /(image|video|audio|sticker|GIF|document|Contact card)\s+omitted/i;
+
+  function detectAttachment(body) {
+    var m = body.match(ATTACH_RE);
+    if (m) return { filename: (m[1] || m[2]).trim(), omitted: false };
+    var om = body.match(OMITTED_RE);
+    if (om) return { filename: null, kind: om[1].toLowerCase(), omitted: true };
+    return null;
+  }
+
+  function extForFile(name) {
+    var m = name.match(/\.([a-z0-9]+)$/i);
+    return m ? m[1].toLowerCase() : '';
+  }
+  var IMG_EXT = ['jpg','jpeg','png','gif','webp'];
+  var VID_EXT = ['mp4','mov','3gp','avi','m4v'];
+  var AUD_EXT = ['opus','mp3','m4a','aac','ogg','waptt'];
+
+  // ---------------- App state ----------------
+  var state = {
+    caseId: null,
+    caseTitle: '',
+    messages: [],
+    participants: [],
+    mediaMap: {},     // filename(lowercased) -> object URL
+    mediaMeta: {},     // filename(lowercased) -> {size, sha256, referenced, entryDate}
+    meParticipant: null,
+    chatTitle: 'Chat',
+    theme: 'light',
+    zipName: '',
+    zipSize: 0,
+    zipHash: '',
+    chatHash: '',
+    chatEntryName: '',
+    chatEntryDate: null,
+    chatByteLength: 0,
+    chatText: ''
+  };
+
+  var SENDER_COLOR_CACHE = {};
+  function senderColorClass(name) {
+    if (SENDER_COLOR_CACHE[name] !== undefined) return SENDER_COLOR_CACHE[name];
+    var keys = Object.keys(SENDER_COLOR_CACHE);
+    var idx = (keys.length % 8) + 1;
+    SENDER_COLOR_CACHE[name] = 'sender-color-' + idx;
+    return SENDER_COLOR_CACHE[name];
+  }
+
+  function escapeHtml(s) {
+    return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  // linkify + emoji-safe render of message text
+  function renderText(body) {
+    var esc = escapeHtml(body);
+    esc = esc.replace(/(https?:\/\/[^\s]+)/g, function(url) {
+      return '<a href="' + url + '" target="_blank" rel="noopener" style="color:#039be5;text-decoration:none;">' + url + '</a>';
+    });
+    // bold *text*, italic _text_
+    esc = esc.replace(/(^|\s)\*([^\*\n]+)\*(?=$|\s)/g, '$1<b>$2</b>');
+    esc = esc.replace(/(^|\s)_([^_\n]+)_(?=$|\s)/g, '$1<i>$2</i>');
+    return esc;
+  }
+
+  function fmtDayLabel(date) {
+    var today = new Date(); today.setHours(0,0,0,0);
+    var yest = new Date(today); yest.setDate(yest.getDate() - 1);
+    var d = new Date(date); d.setHours(0,0,0,0);
+    if (d.getTime() === today.getTime()) return 'Today';
+    if (d.getTime() === yest.getTime()) return 'Yesterday';
+    return d.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
+  }
+
+  function fmtTime(date) {
+    var h = date.getHours(), m = date.getMinutes();
+    var ampm = h >= 12 ? 'PM' : 'AM';
+    var h12 = h % 12; if (h12 === 0) h12 = 12;
+    return h12 + ':' + (m < 10 ? '0' + m : m) + ' ' + ampm;
+  }
+
+  var TICK_SVG = '<svg viewBox="0 0 16 11" fill="none"><path d="M11.1 0.5L4.4 7.2 1.9 4.7 0.5 6.1l3.9 3.9L12.5 1.9z" fill="currentColor"/><path d="M15.1 0.5L8.4 7.2l-1.2-1.2-1.4 1.4 2.6 2.6L16.5 1.9z" fill="currentColor" opacity="0.001"/></svg>';
+
+  function buildMediaHtml(att) {
+    if (!att) return '';
+    if (att.omitted) {
+      return '<div class="media-missing">' +
+        '<svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>' +
+        '<span>' + (att.kind ? att.kind.charAt(0).toUpperCase() + att.kind.slice(1) : 'Media') + ' omitted from export</span></div>';
+    }
+    var key = att.filename.toLowerCase();
+    var url = state.mediaMap[key];
+    var ext = extForFile(att.filename);
+    if (!url) {
+      return '<div class="media-missing">' +
+        '<svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>' +
+        '<span>' + escapeHtml(att.filename) + ' not found in zip</span></div>';
+    }
+    if (IMG_EXT.indexOf(ext) !== -1) {
+      return '<div class="media-box"><img src="' + url + '" alt="' + escapeHtml(att.filename) + '" loading="lazy"></div>';
+    }
+    if (VID_EXT.indexOf(ext) !== -1) {
+      return '<div class="media-box"><video src="' + url + '" controls preload="metadata"></video></div>';
+    }
+    if (AUD_EXT.indexOf(ext) !== -1) {
+      return '<div class="media-box"><audio src="' + url + '" controls></audio></div>';
+    }
+    return '<button type="button" class="doc-box" onclick="downloadMediaFile(\'' + key.replace(/'/g, "\\'") + '\')">' +
+      '<svg fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24"><path d="M6 2h9l5 5v15a1 1 0 01-1 1H6a1 1 0 01-1-1V3a1 1 0 011-1z"/><path d="M14 2v6h6"/></svg>' +
+      '<span class="doc-name">' + escapeHtml(att.filename) + '</span></button>';
+  }
+
+  window.downloadMediaFile = function(key) {
+    var url = state.mediaMap[key];
+    if (!url) return;
+    fetch(url).then(function(r) { return r.blob(); }).then(function(blob) {
+      saveFile(key, blob);
+    });
+  };
+
+  function render() {
+    var scroll = document.getElementById('chat-scroll');
+    scroll.innerHTML = '';
+    var frag = document.createDocumentFragment();
+    var lastDay = null;
+
+    state.messages.forEach(function(msg, i) {
+      var dayKey = msg.ts.toDateString();
+      if (dayKey !== lastDay) {
+        lastDay = dayKey;
+        var div = document.createElement('div');
+        div.className = 'day-divider';
+        div.innerHTML = '<span>' + fmtDayLabel(msg.ts) + '</span>';
+        frag.appendChild(div);
+      }
+
+      if (msg.isCall) {
+        var cdiv = document.createElement('div');
+        cdiv.className = 'call-msg' + (msg.callInfo.missed ? ' missed' : '');
+        var callLabel = (msg.callInfo.missed ? 'Missed ' : '') + (msg.callInfo.group ? 'group ' : '') + (msg.callInfo.video ? 'video call' : 'voice call');
+        callLabel = callLabel.charAt(0).toUpperCase() + callLabel.slice(1);
+        var callIcon = msg.callInfo.video
+          ? '<svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10l6-4v12l-6-4"/></svg>'
+          : '<svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M22 16.9v3a2 2 0 01-2.2 2 19.8 19.8 0 01-8.6-3 19.5 19.5 0 01-6-6 19.8 19.8 0 01-3-8.7A2 2 0 014.1 2h3a2 2 0 012 1.7c.1 1 .3 2 .7 2.9a2 2 0 01-.4 2.1L8 10a16 16 0 006 6l1.3-1.4a2 2 0 012.1-.4c.9.4 1.9.6 2.9.7a2 2 0 011.7 2z"/></svg>';
+        cdiv.innerHTML = '<span class="call-pill">' + callIcon + '<span data-idx="' + i + '">' + escapeHtml(callLabel) + (msg.callInfo.detail ? ' \u2014 ' + escapeHtml(msg.callInfo.detail) : '') + '</span></span>' +
+          '<div class="raw-line" style="max-width:520px;margin:4px auto 0;">' + escapeHtml(msg.raw) + '</div>';
+        frag.appendChild(cdiv);
+        return;
+      }
+
+      if (msg.system) {
+        var sdiv = document.createElement('div');
+        sdiv.className = 'system-msg';
+        sdiv.innerHTML = '<span data-idx="' + i + '">' + renderText(msg.body) + '</span>' +
+          '<div class="raw-line" style="max-width:520px;margin:4px auto 0;">' + escapeHtml(msg.raw) + '</div>';
+        frag.appendChild(sdiv);
+        return;
+      }
+
+      var isOut = state.meParticipant && msg.sender === state.meParticipant;
+      var row = document.createElement('div');
+      row.className = 'msg-row ' + (isOut ? 'out' : 'in');
+
+      var bubble = document.createElement('div');
+      bubble.className = 'bubble';
+
+      var html = '';
+      if (!isOut && state.participants.length > 2) {
+        html += '<div class="sender-name ' + senderColorClass(msg.sender) + '">' + escapeHtml(msg.sender) + '</div>';
+      }
+
+      if (msg.isDeleted) {
+        html += '<div class="deleted-text">' +
+          '<svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M6 6l12 12"/></svg>' +
+          '<span data-idx="' + i + '">' + renderText(msg.body) + '</span></div>';
+      } else {
+        var att = detectAttachment(msg.body);
+        var textBody = msg.body;
+        if (att) {
+          textBody = textBody.replace(ATTACH_RE, '').replace(OMITTED_RE, '').trim();
+          html += buildMediaHtml(att);
+        }
+
+        if (textBody) {
+          html += '<span class="msg-text" data-idx="' + i + '">' + renderText(textBody) + '</span>';
+        }
+      }
+
+      html += '<span class="msg-meta">' + (msg.isEdited ? '<span class="edited-tag">Edited</span>' : '') + fmtTime(msg.ts) + (isOut ? TICK_SVG : '') + '</span>';
+      html += '<div class="raw-line">' + escapeHtml(msg.raw) + '</div>';
+
+      bubble.innerHTML = html;
+      row.appendChild(bubble);
+      frag.appendChild(row);
+    });
+
+    scroll.appendChild(frag);
+    scroll.scrollTop = scroll.scrollHeight;
+  }
+
+  // ---------------- Zip handling ----------------
+  function humanFileSize(bytes) {
+    var units = ['B','KB','MB','GB'];
+    var i = 0;
+    while (bytes >= 1024 && i < units.length - 1) { bytes /= 1024; i++; }
+    return bytes.toFixed(i === 0 ? 0 : 1) + ' ' + units[i];
+  }
+
+  function showError(msg) {
+    var el = document.getElementById('dz-error');
+    el.textContent = msg;
+    el.style.display = 'block';
+    document.getElementById('dz-progress').style.display = 'none';
+  }
+  function showProgress(msg) {
+    var el = document.getElementById('dz-progress');
+    el.textContent = msg;
+    el.style.display = 'block';
+    document.getElementById('dz-error').style.display = 'none';
+  }
+
+  function processZip(file) {
+    showProgress('Reading zip…');
+    state.zipName = file.name;
+    state.zipSize = file.size;
+
+    file.arrayBuffer().then(function(buf) {
+      state.zipHash = sha256Hex(new Uint8Array(buf));
+    }).catch(function() {});
+
+    JSZip.loadAsync(file).then(function(zip) {
+      var chatFileEntry = null;
+      var mediaEntries = [];
+      zip.forEach(function(relPath, entry) {
+        if (entry.dir) return;
+        var lower = relPath.toLowerCase();
+        if (lower.endsWith('.txt') && !chatFileEntry) {
+          chatFileEntry = entry;
+        } else {
+          mediaEntries.push(entry);
+        }
+      });
+
+      if (!chatFileEntry) {
+        showError('No chat .txt file found in this zip. Make sure this is a WhatsApp "Export Chat" zip.');
+        return;
+      }
+
+      state.chatEntryName = chatFileEntry.name;
+      state.chatEntryDate = chatFileEntry.date || null;
+
+      showProgress('Parsing messages…');
+      chatFileEntry.async('string').then(function(text) {
+        state.chatHash = sha256Hex(new TextEncoder().encode(text));
+        state.chatByteLength = new TextEncoder().encode(text).length;
+        state.chatText = text;
+
+        var messages = parseChatText(text);
+        if (messages.length === 0) {
+          showError('Could not find any messages in the export. The file format may not be recognized.');
+          return;
+        }
+
+        showProgress('Loading media (' + mediaEntries.length + ' files)…');
+        var mediaPromises = mediaEntries.map(function(entry) {
+          var lowerName = entry.name.split('/').pop().toLowerCase();
+          return entry.async('uint8array').then(function(u8) {
+            var blob = new Blob([u8]);
+            var url = URL.createObjectURL(blob);
+            state.mediaMap[lowerName] = url;
+            state.mediaMeta[lowerName] = {
+              size: u8.length,
+              sha256: sha256Hex(u8),
+              entryDate: entry.date || null,
+              referenced: false,
+              blob: blob
+            };
+          }).catch(function() {});
+        });
+
+        Promise.all(mediaPromises).then(function() {
+          state.caseId = null;
+          state.caseTitle = '';
+          state.createdAt = null;
+          finalizeChat(messages);
+          listCasesFromDb().then(function(cases) {
+            var dup = cases.filter(function(c) { return c.zipHash === state.zipHash; })[0];
+            if (dup) {
+              state.caseId = dup.id;
+              state.caseTitle = dup.title;
+              document.getElementById('chat-name').textContent = state.caseTitle;
+              document.getElementById('chat-avatar').textContent = initialsAvatar(state.caseTitle);
+              showSaveToast('This export is already in your case library — opened "' + dup.title + '"');
+            } else {
+              persistCurrentCase();
+            }
+            refreshCaseList();
+          }).catch(function() { persistCurrentCase(); });
+        });
+      }).catch(function(err) {
+        showError('Failed to read the chat file: ' + err.message);
+      });
+    }).catch(function(err) {
+      showError('This does not look like a valid zip file: ' + err.message);
+    });
+  }
+
+  function finalizeChat(messages) {
+    state.messages = messages;
+    var seen = {};
+    var order = [];
+    messages.forEach(function(m) {
+      if (m.sender && !seen[m.sender]) { seen[m.sender] = true; order.push(m.sender); }
+      var att = !m.isDeleted && !m.isCall ? detectAttachment(m.body) : null;
+      if (att && att.filename) {
+        var key = att.filename.toLowerCase();
+        if (state.mediaMeta[key]) state.mediaMeta[key].referenced = true;
+      }
+    });
+    state.participants = order;
+    state.meParticipant = order.length > 0 ? order[0] : null;
+
+    var meSelect = document.getElementById('me-select');
+    meSelect.innerHTML = '';
+    order.forEach(function(name) {
+      var opt = document.createElement('option');
+      opt.value = name;
+      opt.textContent = 'View as: ' + name;
+      meSelect.appendChild(opt);
+    });
+
+    var detectedTitle = order.length === 2 ? order.filter(function(n){ return n !== state.meParticipant; })[0] || order[0] : (order.length > 2 ? 'Group chat' : (order[0] || 'Chat'));
+    state.chatTitle = detectedTitle;
+    if (!state.caseTitle) state.caseTitle = detectedTitle;
+
+    document.getElementById('chat-name').textContent = state.caseTitle;
+    document.getElementById('chat-sub').textContent = order.length > 2 ? order.length + ' participants' : '';
+    document.getElementById('chat-avatar').textContent = (state.caseTitle || '?').trim().charAt(0).toUpperCase();
+
+    document.getElementById('dropzone-screen').style.display = 'none';
+    document.getElementById('app-screen').classList.add('active');
+
+    render();
+  }
+
+  function buildCaseRecord() {
+    return {
+      id: state.caseId,
+      title: state.caseTitle,
+      chatTitle: state.chatTitle,
+      participants: state.participants,
+      messageCount: state.messages.length,
+      zipName: state.zipName,
+      zipSize: state.zipSize,
+      zipHash: state.zipHash,
+      chatEntryName: state.chatEntryName,
+      chatEntryDateISO: state.chatEntryDate ? state.chatEntryDate.toISOString() : null,
+      chatHash: state.chatHash,
+      chatByteLength: state.chatByteLength,
+      chatText: state.chatText,
+      createdAt: state.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+  }
+
+  function persistCurrentCase() {
+    state.caseId = state.caseId || uuid();
+    state.createdAt = state.createdAt || new Date().toISOString();
+    var caseRecord = buildCaseRecord();
+    var mediaRecords = Object.keys(state.mediaMeta).map(function(key) {
+      var meta = state.mediaMeta[key];
+      return {
+        mediaId: state.caseId + '::' + key,
+        caseId: state.caseId,
+        filename: key,
+        size: meta.size,
+        sha256: meta.sha256,
+        entryDateISO: meta.entryDate ? meta.entryDate.toISOString() : null,
+        referenced: meta.referenced,
+        blob: meta.blob
+      };
+    });
+    return saveCaseToDb(caseRecord, mediaRecords).then(function() {
+      showSaveToast('Saved to case library');
+    }).catch(function(err) {
+      showSaveToast('Could not save locally: ' + (err && err.message ? err.message : 'storage error'), true);
+    });
+  }
+
+  function showSaveToast(msg, isError) {
+    var el = document.getElementById('save-toast');
+    if (!el) return;
+    el.textContent = msg;
+    el.style.background = isError ? '#d32f2f' : '#111b21';
+    el.classList.add('show');
+    clearTimeout(el._t);
+    el._t = setTimeout(function() { el.classList.remove('show'); }, 2600);
+  }
+
+  function loadCaseIntoApp(caseRecord, mediaRecords) {
+    Object.keys(state.mediaMap).forEach(function(k) { URL.revokeObjectURL(state.mediaMap[k]); });
+
+    state.caseId = caseRecord.id;
+    state.caseTitle = caseRecord.title;
+    state.zipName = caseRecord.zipName;
+    state.zipSize = caseRecord.zipSize;
+    state.zipHash = caseRecord.zipHash;
+    state.chatEntryName = caseRecord.chatEntryName;
+    state.chatEntryDate = caseRecord.chatEntryDateISO ? new Date(caseRecord.chatEntryDateISO) : null;
+    state.chatHash = caseRecord.chatHash;
+    state.chatByteLength = caseRecord.chatByteLength;
+    state.chatText = caseRecord.chatText;
+    state.createdAt = caseRecord.createdAt;
+
+    state.mediaMap = {};
+    state.mediaMeta = {};
+    mediaRecords.forEach(function(m) {
+      state.mediaMap[m.filename] = URL.createObjectURL(m.blob);
+      state.mediaMeta[m.filename] = {
+        size: m.size, sha256: m.sha256,
+        entryDate: m.entryDateISO ? new Date(m.entryDateISO) : null,
+        referenced: false,
+        blob: m.blob
+      };
+    });
+
+    var messages = parseChatText(state.chatText);
+    finalizeChat(messages);
+
+    caseRecord.updatedAt = new Date().toISOString();
+    saveCaseToDb(caseRecord, []).catch(function() {});
+  }
+
+  // ---------------- UI wiring ----------------
+  var dz = document.getElementById('dropzone');
+  var fileInput = document.getElementById('file-input');
+
+  dz.addEventListener('click', function() { fileInput.click(); });
+  dz.addEventListener('dragover', function(e) { e.preventDefault(); dz.classList.add('dragover'); });
+  dz.addEventListener('dragleave', function() { dz.classList.remove('dragover'); });
+  dz.addEventListener('drop', function(e) {
+    e.preventDefault();
+    dz.classList.remove('dragover');
+    var f = e.dataTransfer.files[0];
+    if (f) processZip(f);
+  });
+  fileInput.addEventListener('change', function() {
+    if (fileInput.files[0]) processZip(fileInput.files[0]);
+  });
+
+  document.getElementById('me-select').addEventListener('change', function(e) {
+    state.meParticipant = e.target.value;
+    render();
+  });
+
+  document.getElementById('theme-toggle').addEventListener('click', function() {
+    state.theme = state.theme === 'light' ? 'dark' : 'light';
+    document.body.setAttribute('data-theme', state.theme);
+  });
+
+  document.getElementById('new-file-btn').addEventListener('click', function() {
+    document.getElementById('app-screen').classList.remove('active');
+    document.getElementById('dropzone-screen').style.display = 'flex';
+    document.getElementById('dz-error').style.display = 'none';
+    document.getElementById('dz-progress').style.display = 'none';
+    fileInput.value = '';
+    refreshCaseList();
+  });
+
+  document.getElementById('raw-toggle').addEventListener('click', function() {
+    document.body.classList.toggle('raw-mode');
+    this.style.background = document.body.classList.contains('raw-mode') ? 'rgba(255,255,255,0.4)' : '';
+  });
+
+  // ---- forensic report ----
+  function computeStats() {
+    var stats = {
+      total: state.messages.length,
+      byParticipant: {},
+      system: 0,
+      deleted: 0,
+      edited: 0,
+      calls: { voice: 0, video: 0, missed: 0, answered: 0 },
+      mediaByKind: { image: 0, video: 0, audio: 0, document: 0 },
+      mediaMissing: 0,
+      mediaOmitted: 0,
+      first: null,
+      last: null
+    };
+    state.messages.forEach(function(m) {
+      if (!stats.first || m.ts < stats.first) stats.first = m.ts;
+      if (!stats.last || m.ts > stats.last) stats.last = m.ts;
+
+      if (m.isCall) {
+        if (m.callInfo.video) stats.calls.video++; else stats.calls.voice++;
+        if (m.callInfo.missed) stats.calls.missed++; else stats.calls.answered++;
+        return;
+      }
+      if (m.system) { stats.system++; return; }
+
+      stats.byParticipant[m.sender] = (stats.byParticipant[m.sender] || 0) + 1;
+      if (m.isDeleted) { stats.deleted++; return; }
+      if (m.isEdited) stats.edited++;
+
+      var att = detectAttachment(m.body);
+      if (att) {
+        if (att.omitted) { stats.mediaOmitted++; return; }
+        var key = att.filename.toLowerCase();
+        var url = state.mediaMap[key];
+        if (!url) { stats.mediaMissing++; return; }
+        var ext = extForFile(att.filename);
+        if (IMG_EXT.indexOf(ext) !== -1) stats.mediaByKind.image++;
+        else if (VID_EXT.indexOf(ext) !== -1) stats.mediaByKind.video++;
+        else if (AUD_EXT.indexOf(ext) !== -1) stats.mediaByKind.audio++;
+        else stats.mediaByKind.document++;
+      }
+    });
+    return stats;
+  }
+
+  function fmtDateTime(d) {
+    if (!d) return '\u2014';
+    return d.toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  }
+
+  function renderForensicPanel() {
+    var s = computeStats();
+    var body = document.getElementById('forensic-body');
+    var html = '';
+
+    html += '<h3>Exhibit</h3>';
+    html += fxRow('Zip file name', escapeHtml(state.zipName));
+    html += fxRow('Zip file size', humanFileSize(state.zipSize));
+    html += fxRow('Zip SHA-256', '<span class="fx-hash">' + state.zipHash + '</span>');
+    html += fxRow('Chat log entry', escapeHtml(state.chatEntryName));
+    html += fxRow('Entry timestamp in zip', escapeHtml(state.chatEntryDate ? fmtDateTime(state.chatEntryDate) : 'not recorded'));
+    html += fxRow('Chat log SHA-256', '<span class="fx-hash">' + state.chatHash + '</span>');
+    html += fxRow('Chat log size', humanFileSize(state.chatByteLength));
+
+    html += '<h3>Message overview</h3>';
+    html += fxRow('Total lines parsed', s.total);
+    html += fxRow('Date range', escapeHtml(fmtDateTime(s.first)) + ' \u2192 ' + escapeHtml(fmtDateTime(s.last)));
+    html += fxRow('System notices', s.system);
+    html += fxRow('Deleted messages', s.deleted);
+    html += fxRow('Edited messages', s.edited);
+    Object.keys(s.byParticipant).forEach(function(p) {
+      html += fxRow(escapeHtml(p), s.byParticipant[p] + ' messages');
+    });
+
+    html += '<h3>Calls</h3>';
+    html += fxRow('Voice calls', s.calls.voice);
+    html += fxRow('Video calls', s.calls.video);
+    html += fxRow('Missed', s.calls.missed);
+    html += fxRow('Answered / placed', s.calls.answered);
+
+    html += '<h3>Media</h3>';
+    html += fxRow('Images', s.mediaByKind.image);
+    html += fxRow('Videos', s.mediaByKind.video);
+    html += fxRow('Audio / voice notes', s.mediaByKind.audio);
+    html += fxRow('Documents', s.mediaByKind.document);
+    html += fxRow('Referenced but missing from zip', s.mediaMissing);
+    html += fxRow('Omitted from export (no media)', s.mediaOmitted);
+
+    var mediaKeys = Object.keys(state.mediaMeta);
+    if (mediaKeys.length) {
+      html += '<h3>Media manifest (' + mediaKeys.length + ' files)</h3>';
+      html += '<table class="fx-media-table"><tr><th>File</th><th>Size</th><th>SHA-256</th><th>Status</th></tr>';
+      mediaKeys.sort().forEach(function(k) {
+        var meta = state.mediaMeta[k];
+        var tag = meta.referenced ? '<span class="fx-tag ok">referenced</span>' : '<span class="fx-tag orphan">orphan</span>';
+        html += '<tr><td>' + escapeHtml(k) + '</td><td>' + humanFileSize(meta.size) + '</td><td class="fx-hash">' + meta.sha256.slice(0, 16) + '\u2026</td><td>' + tag + '</td></tr>';
+      });
+      html += '</table>';
+    }
+
+    html += '<div class="fx-note">WhatsApp does not include view-once photos or videos in chat exports at all, and normal media marked "omitted" cannot be distinguished from view-once content in the text log \u2014 there is no separate marker for it. Treat any gap around a timestamp with no matching media as a possible view-once item worth corroborating from another source (e.g. device-level extraction).</div>';
+
+    html += '<div id="forensic-actions">' +
+      '<button id="export-json-btn">Export report (JSON)</button>' +
+      '<button id="export-csv-btn">Export messages (CSV)</button>' +
+      '</div>';
+
+    body.innerHTML = html;
+
+    document.getElementById('export-json-btn').addEventListener('click', exportJsonReport);
+    document.getElementById('export-csv-btn').addEventListener('click', exportCsvMessages);
+  }
+
+  function fxRow(label, val) {
+    return '<div class="fx-row"><span class="fx-label">' + label + '</span><span class="fx-val">' + val + '</span></div>';
+  }
+
+  function exportJsonReport() {
+    var s = computeStats();
+    var report = {
+      generatedAt: new Date().toISOString(),
+      exhibit: {
+        zipFileName: state.zipName,
+        zipFileSizeBytes: state.zipSize,
+        zipSha256: state.zipHash,
+        chatEntryName: state.chatEntryName,
+        chatEntryDateInZip: state.chatEntryDate ? state.chatEntryDate.toISOString() : null,
+        chatLogSha256: state.chatHash,
+        chatLogSizeBytes: state.chatByteLength
+      },
+      participants: state.participants,
+      dateRange: { first: s.first ? s.first.toISOString() : null, last: s.last ? s.last.toISOString() : null },
+      counts: {
+        totalMessages: s.total,
+        byParticipant: s.byParticipant,
+        systemNotices: s.system,
+        deletedMessages: s.deleted,
+        editedMessages: s.edited,
+        calls: s.calls,
+        mediaByKind: s.mediaByKind,
+        mediaReferencedButMissing: s.mediaMissing,
+        mediaOmittedFromExport: s.mediaOmitted
+      },
+      mediaManifest: Object.keys(state.mediaMeta).sort().map(function(k) {
+        var m = state.mediaMeta[k];
+        return { filename: k, sizeBytes: m.size, sha256: m.sha256, referencedInChat: m.referenced, entryDateInZip: m.entryDate ? m.entryDate.toISOString() : null };
+      }),
+      note: 'View-once media is excluded from WhatsApp chat exports and cannot be distinguished from other omitted media in the text log.'
+    };
+    var blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
+    saveFile((state.zipName || 'chat').replace(/\.zip$/i, '') + '-forensic-report.json', blob);
+  }
+
+  function csvEscape(v) {
+    var s = String(v == null ? '' : v);
+    if (/[",\n]/.test(s)) s = '"' + s.replace(/"/g, '""') + '"';
+    return s;
+  }
+
+  function exportCsvMessages() {
+    var rows = [['date_time_iso', 'sender', 'type', 'deleted', 'edited', 'message']];
+    state.messages.forEach(function(m) {
+      var type = m.isCall ? (m.callInfo.video ? 'video_call' : 'voice_call') : (m.system ? 'system' : 'message');
+      rows.push([
+        m.ts.toISOString(),
+        m.sender || '',
+        type,
+        m.isDeleted ? 'yes' : 'no',
+        m.isEdited ? 'yes' : 'no',
+        m.isCall ? ((m.callInfo.missed ? 'Missed ' : '') + (m.callInfo.video ? 'video call' : 'voice call') + (m.callInfo.detail ? ' - ' + m.callInfo.detail : '')) : m.body
+      ]);
+    });
+    var csv = rows.map(function(r) { return r.map(csvEscape).join(','); }).join('\n');
+    var blob = new Blob([csv], { type: 'text/csv' });
+    saveFile((state.zipName || 'chat').replace(/\.zip$/i, '') + '-messages.csv', blob);
+  }
+
+  document.getElementById('forensic-toggle').addEventListener('click', function() {
+    renderForensicPanel();
+    document.getElementById('forensic-overlay').classList.add('active');
+  });
+  document.getElementById('forensic-close').addEventListener('click', function() {
+    document.getElementById('forensic-overlay').classList.remove('active');
+  });
+  document.getElementById('forensic-overlay').addEventListener('click', function(e) {
+    if (e.target === this) this.classList.remove('active');
+  });
+
+  // ---- search ----
+  var searchBar = document.getElementById('search-bar');
+  var searchInput = document.getElementById('search-input');
+  var searchCount = document.getElementById('search-count');
+  var searchHits = [];
+  var searchIdx = -1;
+
+  document.getElementById('search-toggle').addEventListener('click', function() {
+    searchBar.classList.add('active');
+    searchInput.focus();
+  });
+  document.getElementById('search-close').addEventListener('click', function() {
+    searchBar.classList.remove('active');
+    searchInput.value = '';
+    clearHighlights();
+  });
+
+  function clearHighlights() {
+    document.querySelectorAll('mark.hit').forEach(function(mk) {
+      var parent = mk.parentNode;
+      parent.replaceChild(document.createTextNode(mk.textContent), mk);
+      parent.normalize();
+    });
+    searchHits = []; searchIdx = -1; searchCount.textContent = '';
+  }
+
+  function runSearch(q) {
+    clearHighlights();
+    if (!q) return;
+    var re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+    document.querySelectorAll('.msg-text, .system-msg span').forEach(function(node) {
+      var text = node.textContent;
+      if (!re.test(text)) return;
+      re.lastIndex = 0;
+      var html = node.innerHTML;
+      // Only safe because text nodes here are already escaped; do a plain textContent-based replace instead
+      var newHtml = escapeHtml(text).replace(re, function(m) { return '<mark class="hit">' + m + '</mark>'; });
+      node.innerHTML = newHtml;
+    });
+    searchHits = Array.prototype.slice.call(document.querySelectorAll('mark.hit'));
+    searchCount.textContent = searchHits.length ? ('1/' + searchHits.length) : 'No results';
+    if (searchHits.length) { searchIdx = 0; focusHit(); }
+  }
+
+  function focusHit() {
+    searchHits.forEach(function(h) { h.classList.remove('current'); });
+    var hit = searchHits[searchIdx];
+    if (!hit) return;
+    hit.classList.add('current');
+    hit.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    searchCount.textContent = (searchIdx + 1) + '/' + searchHits.length;
+  }
+
+  searchInput.addEventListener('input', function() { runSearch(searchInput.value.trim()); });
+  document.getElementById('search-next').addEventListener('click', function() {
+    if (!searchHits.length) return;
+    searchIdx = (searchIdx + 1) % searchHits.length; focusHit();
+  });
+  document.getElementById('search-prev').addEventListener('click', function() {
+    if (!searchHits.length) return;
+    searchIdx = (searchIdx - 1 + searchHits.length) % searchHits.length; focusHit();
+  });
+  searchInput.addEventListener('keydown', function(e) {
+    if (e.key === 'Enter') {
+      if (e.shiftKey) document.getElementById('search-prev').click();
+      else document.getElementById('search-next').click();
+    }
+  });
+
+  // ---- jump to latest ----
+  var chatScroll = document.getElementById('chat-scroll');
+  var jumpBtn = document.getElementById('jump-btn');
+  chatScroll.addEventListener('scroll', function() {
+    var nearBottom = chatScroll.scrollHeight - chatScroll.scrollTop - chatScroll.clientHeight < 200;
+    jumpBtn.style.display = nearBottom ? 'none' : 'flex';
+  });
+  jumpBtn.addEventListener('click', function() {
+    chatScroll.scrollTo({ top: chatScroll.scrollHeight, behavior: 'smooth' });
+  });
+
+  // ---- case library (upload management) ----
+  function humanDate(iso) {
+    if (!iso) return '';
+    var d = new Date(iso);
+    return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) +
+      ' ' + d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  }
+
+  function initialsAvatar(title) {
+    return (title || '?').trim().charAt(0).toUpperCase();
+  }
+
+  var caseListEl = document.getElementById('case-list');
+  var casesCard = document.getElementById('cases-card');
+  var caseSearchInput = document.getElementById('case-search');
+  var allCasesCache = [];
+
+  function refreshCaseList() {
+    return listCasesFromDb().then(function(cases) {
+      cases.sort(function(a, b) { return new Date(b.updatedAt) - new Date(a.updatedAt); });
+      allCasesCache = cases;
+      renderCaseListFiltered();
+      updateStorageEstimate();
+      return cases;
+    }).catch(function() {
+      casesCard.classList.remove('has-cases');
+    });
+  }
+
+  function renderCaseListFiltered() {
+    var q = caseSearchInput.value.trim().toLowerCase();
+    var filtered = q ? allCasesCache.filter(function(c) {
+      return (c.title || '').toLowerCase().indexOf(q) !== -1 ||
+        (c.participants || []).some(function(p) { return p.toLowerCase().indexOf(q) !== -1; });
+    }) : allCasesCache;
+
+    casesCard.classList.toggle('has-cases', allCasesCache.length > 0);
+    document.getElementById('cases-count-label').textContent =
+      allCasesCache.length + (allCasesCache.length === 1 ? ' saved case' : ' saved cases') +
+      (q ? ' · ' + filtered.length + ' shown' : '');
+
+    caseListEl.innerHTML = '';
+    if (filtered.length === 0 && allCasesCache.length > 0) {
+      caseListEl.innerHTML = '<div style="font-size:12.5px;color:#667781;padding:8px 2px;">No cases match "' + escapeHtml(caseSearchInput.value) + '".</div>';
+      return;
+    }
+    filtered.forEach(function(c) {
+      var row = document.createElement('div');
+      row.className = 'case-row';
+      row.dataset.id = c.id;
+      row.innerHTML =
+        '<div class="cr-avatar">' + escapeHtml(initialsAvatar(c.title)) + '</div>' +
+        '<div class="cr-meta">' +
+          '<div class="cr-title">' + escapeHtml(c.title) + '</div>' +
+          '<div class="cr-sub">' + c.messageCount + ' messages · ' + (c.participants || []).length + ' participants · ' + humanDate(c.updatedAt) + '</div>' +
+          '<div class="cr-verify-result" data-role="verify-result"></div>' +
+        '</div>' +
+        '<div class="cr-actions">' +
+          '<button type="button" data-action="open" title="Open">' +
+            '<svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/></svg>' +
+          '</button>' +
+          '<button type="button" data-action="rename" title="Rename">' +
+            '<svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>' +
+          '</button>' +
+          '<button type="button" data-action="verify" title="Verify integrity (re-hash)">' +
+            '<svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 2l8 3v6c0 5-3.5 8.5-8 11-4.5-2.5-8-6-8-11V5l8-3z"/><path d="M9 12l2 2 4-4"/></svg>' +
+          '</button>' +
+          '<button type="button" data-action="exportzip" title="Export as zip (backup)">' +
+            '<svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>' +
+          '</button>' +
+          '<button type="button" class="danger" data-action="delete" title="Delete">' +
+            '<svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2m3 0l-1 14a2 2 0 01-2 2H7a2 2 0 01-2-2L4 6"/></svg>' +
+          '</button>' +
+        '</div>';
+      caseListEl.appendChild(row);
+    });
+  }
+
+  caseSearchInput.addEventListener('input', renderCaseListFiltered);
+
+  function updateStorageEstimate() {
+    var label = document.getElementById('storage-bar-label');
+    var fill = document.getElementById('storage-bar-fill');
+    if (navigator.storage && navigator.storage.estimate) {
+      navigator.storage.estimate().then(function(est) {
+        var used = est.usage || 0;
+        var quota = est.quota || 0;
+        if (quota > 0) {
+          var pct = Math.min(100, (used / quota) * 100);
+          fill.style.width = pct.toFixed(1) + '%';
+          label.textContent = humanFileSize(used) + ' used of ' + humanFileSize(quota) + ' available in this browser';
+        } else {
+          fill.style.width = '0%';
+          label.textContent = humanFileSize(used) + ' used';
+        }
+      }).catch(function() {
+        label.textContent = '';
+        fill.style.width = '0%';
+      });
+    } else {
+      label.textContent = 'Storage usage not reported by this browser';
+      fill.style.width = '0%';
+    }
+  }
+
+  function openCase(id) {
+    Promise.all([
+      openDb().then(function(db) {
+        return new Promise(function(resolve, reject) {
+          var req = db.transaction('cases', 'readonly').objectStore('cases').get(id);
+          req.onsuccess = function() { resolve(req.result); };
+          req.onerror = function() { reject(req.error); };
+        });
+      }),
+      loadCaseMedia(id)
+    ]).then(function(res) {
+      var caseRecord = res[0], mediaRecords = res[1];
+      if (!caseRecord) { showSaveToast('That case could not be found — it may have been deleted.', true); return; }
+      loadCaseIntoApp(caseRecord, mediaRecords);
+    }).catch(function(err) {
+      showSaveToast('Could not open case: ' + (err && err.message ? err.message : 'error'), true);
+    });
+  }
+
+  function verifyCaseRow(id, resultEl) {
+    resultEl.textContent = 'Verifying…';
+    resultEl.className = 'cr-verify-result';
+    Promise.all([
+      openDb().then(function(db) {
+        return new Promise(function(resolve, reject) {
+          var req = db.transaction('cases', 'readonly').objectStore('cases').get(id);
+          req.onsuccess = function() { resolve(req.result); };
+          req.onerror = function() { reject(req.error); };
+        });
+      }),
+      loadCaseMedia(id)
+    ]).then(function(res) {
+      var caseRecord = res[0], mediaRecords = res[1];
+      if (!caseRecord) { resultEl.textContent = 'Case not found.'; resultEl.classList.add('bad'); return; }
+      var problems = [];
+      var chatOk = sha256Hex(new TextEncoder().encode(caseRecord.chatText)) === caseRecord.chatHash;
+      if (!chatOk) problems.push('chat log hash mismatch');
+      var mediaChecks = mediaRecords.map(function(m) {
+        return m.blob.arrayBuffer().then(function(buf) {
+          var ok = sha256Hex(new Uint8Array(buf)) === m.sha256;
+          if (!ok) problems.push(m.filename + ' hash mismatch');
+        });
+      });
+      Promise.all(mediaChecks).then(function() {
+        if (problems.length === 0) {
+          resultEl.textContent = '\u2713 Verified — ' + (mediaRecords.length + 1) + ' files match stored hashes';
+          resultEl.classList.add('ok');
+        } else {
+          resultEl.textContent = '\u2717 ' + problems.length + ' integrity issue(s): ' + problems.slice(0, 2).join('; ') + (problems.length > 2 ? '…' : '');
+          resultEl.classList.add('bad');
+        }
+      });
+    }).catch(function(err) {
+      resultEl.textContent = 'Verify failed: ' + (err && err.message ? err.message : 'error');
+      resultEl.classList.add('bad');
+    });
+  }
+
+  function exportCaseZip(id) {
+    Promise.all([
+      openDb().then(function(db) {
+        return new Promise(function(resolve, reject) {
+          var req = db.transaction('cases', 'readonly').objectStore('cases').get(id);
+          req.onsuccess = function() { resolve(req.result); };
+          req.onerror = function() { reject(req.error); };
+        });
+      }),
+      loadCaseMedia(id)
+    ]).then(function(res) {
+      var caseRecord = res[0], mediaRecords = res[1];
+      if (!caseRecord) { showSaveToast('Case not found.', true); return; }
+      var zip = new JSZip();
+      zip.file(caseRecord.chatEntryName || '_chat.txt', caseRecord.chatText);
+      mediaRecords.forEach(function(m) { zip.file(m.filename, m.blob); });
+      zip.generateAsync({ type: 'blob' }).then(function(blob) {
+        saveFile((caseRecord.title || 'chat').replace(/[^\w\-. ]+/g, '_') + '-backup.zip', blob);
+      });
+    }).catch(function(err) {
+      showSaveToast('Export failed: ' + (err && err.message ? err.message : 'error'), true);
+    });
+  }
+
+  caseListEl.addEventListener('click', function(e) {
+    var btn = e.target.closest('button[data-action]');
+    if (!btn) return;
+    var row = e.target.closest('.case-row');
+    var id = row.dataset.id;
+    var action = btn.dataset.action;
+    var rec = allCasesCache.filter(function(c) { return c.id === id; })[0];
+
+    if (action === 'open') {
+      openCase(id);
+    } else if (action === 'rename') {
+      var newTitle = prompt('Rename this case:', rec ? rec.title : '');
+      if (newTitle && newTitle.trim()) {
+        renameCaseInDb(id, newTitle.trim()).then(function() { refreshCaseList(); });
+      }
+    } else if (action === 'verify') {
+      verifyCaseRow(id, row.querySelector('[data-role="verify-result"]'));
+    } else if (action === 'exportzip') {
+      exportCaseZip(id);
+    } else if (action === 'delete') {
+      if (confirm('Delete "' + (rec ? rec.title : 'this case') + '" from local storage? This cannot be undone.')) {
+        deleteCaseFromDb(id).then(function() { refreshCaseList(); showSaveToast('Case deleted'); });
+      }
+    }
+  });
+
+  document.getElementById('clear-all-btn').addEventListener('click', function() {
+    if (allCasesCache.length === 0) return;
+    if (confirm('Delete all ' + allCasesCache.length + ' saved cases from this browser? This cannot be undone.')) {
+      clearAllCasesFromDb().then(function() { refreshCaseList(); showSaveToast('All cases cleared'); });
+    }
+  });
+
+  document.getElementById('my-cases-btn').addEventListener('click', function() {
+    document.getElementById('app-screen').classList.remove('active');
+    document.getElementById('dropzone-screen').style.display = 'flex';
+    refreshCaseList();
+  });
+
+  refreshCaseList();
+})();
+</script>
+</body>
+</html>
